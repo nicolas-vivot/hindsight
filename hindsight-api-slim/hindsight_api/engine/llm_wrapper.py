@@ -250,6 +250,7 @@ def create_llm_provider(
     vertexai_project_id: str | None = None,
     vertexai_region: str | None = None,
     vertexai_credentials: Any = None,
+    vertexai_publisher: str | None = None,
     gemini_safety_settings: list | None = None,
     prompt_cache_enabled: bool = False,
     litellmrouter_config: dict[str, Any] | None = None,
@@ -283,6 +284,7 @@ def create_llm_provider(
     """
     from .providers import (
         AnthropicLLM,
+        AnthropicVertexLLM,
         ClaudeCodeLLM,
         CodexLLM,
         FireworksLLM,
@@ -334,6 +336,18 @@ def create_llm_provider(
         )
 
     elif provider_lower in ("gemini", "vertexai"):
+        if provider_lower == "vertexai" and vertexai_publisher == "anthropic":
+            return AnthropicVertexLLM(
+                provider=provider,
+                api_key=api_key,
+                base_url=base_url,
+                model=model,
+                reasoning_effort=reasoning_effort,
+                vertexai_project_id=vertexai_project_id,
+                vertexai_region=vertexai_region or "us-east5",
+                vertexai_credentials=vertexai_credentials,
+                extra_body=extra_body,
+            )
         return GeminiLLM(
             provider=provider,
             api_key=api_key,
@@ -610,6 +624,7 @@ class LLMProvider:
         vertexai_project_id = None
         vertexai_region = None
         vertexai_credentials = None
+        _vertexai_publisher: str | None = None
 
         if self.provider == "vertexai":
             from ..config import get_config
@@ -639,13 +654,20 @@ class LLMProvider:
                 )
                 logger.info(f"Vertex AI: Using service account key: {service_account_key}")
 
-            # Strip google/ prefix from model name — native SDK uses bare names
-            if self.model.startswith("google/"):
-                self.model = self.model[len("google/") :]
+            # Detect publisher from model prefix and strip it — each SDK uses bare names
+            if self.model.startswith("anthropic/"):
+                _vertexai_publisher = "anthropic"
+                self.model = self.model[len("anthropic/"):]
+            elif self.model.startswith("google/"):
+                _vertexai_publisher = "google"
+                self.model = self.model[len("google/"):]
+            else:
+                _vertexai_publisher = "google"
 
             logger.info(
                 f"Vertex AI: project={vertexai_project_id}, region={vertexai_region}, "
-                f"model={self.model}, auth={'service_account' if service_account_key else 'ADC'}"
+                f"model={self.model}, publisher={_vertexai_publisher}, "
+                f"auth={'service_account' if service_account_key else 'ADC'}"
             )
 
         # For Gemini/VertexAI providers: read safety settings from global config if not explicitly provided
@@ -703,6 +725,7 @@ class LLMProvider:
             vertexai_project_id=vertexai_project_id,
             vertexai_region=vertexai_region,
             vertexai_credentials=vertexai_credentials,
+            vertexai_publisher=_vertexai_publisher,
             gemini_safety_settings=self.gemini_safety_settings,
             prompt_cache_enabled=self.prompt_cache_enabled,
             litellmrouter_config=router_config,

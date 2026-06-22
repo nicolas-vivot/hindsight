@@ -5,6 +5,7 @@ This package contains concrete implementations of the LLMInterface for various p
 """
 
 from .anthropic_llm import AnthropicLLM
+from .anthropic_vertex_llm import AnthropicVertexLLM
 from .claude_code_llm import ClaudeCodeLLM
 from .codex_llm import CodexLLM
 from .fireworks_llm import FireworksLLM
@@ -18,6 +19,7 @@ from .openai_compatible_llm import OpenAICompatibleLLM
 
 __all__ = [
     "AnthropicLLM",
+    "AnthropicVertexLLM",
     "ClaudeCodeLLM",
     "CodexLLM",
     "FireworksLLM",

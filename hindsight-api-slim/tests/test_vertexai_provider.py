@@ -243,3 +243,236 @@ async def test_vertexai_integration_actual_api():
 
     finally:
         await provider.cleanup()
+
+
+# ---------------------------------------------------------------------------
+# Anthropic models on Vertex AI
+# ---------------------------------------------------------------------------
+
+
+def test_vertexai_anthropic_model_creates_anthropic_vertex_llm():
+    """anthropic/ prefix routes to AnthropicVertexLLM, not GeminiLLM."""
+    from unittest.mock import MagicMock, patch
+
+    from hindsight_api.engine.llm_wrapper import LLMProvider
+    from hindsight_api.engine.providers.anthropic_vertex_llm import AnthropicVertexLLM
+
+    with patch.dict(
+        os.environ,
+        {"HINDSIGHT_API_LLM_VERTEXAI_PROJECT_ID": "test-project"},
+        clear=False,
+    ):
+        from hindsight_api.config import clear_config_cache
+
+        clear_config_cache()
+
+        with patch("anthropic.AsyncAnthropicVertex") as mock_cls:
+            mock_cls.return_value = MagicMock()
+
+            provider = LLMProvider(
+                provider="vertexai",
+                api_key="",
+                base_url="",
+                model="anthropic/claude-sonnet-4-6",
+            )
+
+            assert isinstance(provider._provider_impl, AnthropicVertexLLM)
+            mock_cls.assert_called_once()
+
+        clear_config_cache()
+
+
+def test_vertexai_anthropic_strips_prefix():
+    """anthropic/claude-sonnet-4-6 → bare model name claude-sonnet-4-6."""
+    from unittest.mock import MagicMock, patch
+
+    from hindsight_api.engine.llm_wrapper import LLMProvider
+
+    with patch.dict(
+        os.environ,
+        {"HINDSIGHT_API_LLM_VERTEXAI_PROJECT_ID": "test-project"},
+        clear=False,
+    ):
+        from hindsight_api.config import clear_config_cache
+
+        clear_config_cache()
+
+        with patch("anthropic.AsyncAnthropicVertex") as mock_cls:
+            mock_cls.return_value = MagicMock()
+
+            provider = LLMProvider(
+                provider="vertexai",
+                api_key="",
+                base_url="",
+                model="anthropic/claude-sonnet-4-6",
+            )
+
+            assert provider.model == "claude-sonnet-4-6"
+
+        clear_config_cache()
+
+
+def test_vertexai_anthropic_adc_auth():
+    """ADC path: AsyncAnthropicVertex called without credentials kwarg."""
+    from unittest.mock import MagicMock, patch
+
+    from hindsight_api.engine.llm_wrapper import LLMProvider
+
+    with patch.dict(
+        os.environ,
+        {
+            "HINDSIGHT_API_LLM_VERTEXAI_PROJECT_ID": "test-project",
+            "HINDSIGHT_API_LLM_VERTEXAI_SERVICE_ACCOUNT_KEY": "",
+        },
+        clear=False,
+    ):
+        from hindsight_api.config import clear_config_cache
+
+        clear_config_cache()
+
+        with patch("anthropic.AsyncAnthropicVertex") as mock_cls:
+            mock_cls.return_value = MagicMock()
+
+            LLMProvider(
+                provider="vertexai",
+                api_key="",
+                base_url="",
+                model="anthropic/claude-sonnet-4-6",
+            )
+
+            call_kwargs = mock_cls.call_args.kwargs
+            assert call_kwargs["project_id"] == "test-project"
+            assert "credentials" not in call_kwargs
+
+        clear_config_cache()
+
+
+def test_vertexai_anthropic_sa_auth():
+    """Service account path: credentials forwarded to AsyncAnthropicVertex."""
+    from unittest.mock import MagicMock, patch
+
+    from hindsight_api.engine.llm_wrapper import LLMProvider
+
+    mock_credentials = MagicMock()
+
+    with patch.dict(
+        os.environ,
+        {
+            "HINDSIGHT_API_LLM_VERTEXAI_PROJECT_ID": "test-project",
+            "HINDSIGHT_API_LLM_VERTEXAI_SERVICE_ACCOUNT_KEY": "/path/to/key.json",
+        },
+        clear=False,
+    ):
+        from hindsight_api.config import clear_config_cache
+
+        clear_config_cache()
+
+        with patch(
+            "google.oauth2.service_account.Credentials.from_service_account_file",
+            return_value=mock_credentials,
+        ):
+            with patch("anthropic.AsyncAnthropicVertex") as mock_cls:
+                mock_cls.return_value = MagicMock()
+
+                LLMProvider(
+                    provider="vertexai",
+                    api_key="",
+                    base_url="",
+                    model="anthropic/claude-sonnet-4-6",
+                )
+
+                call_kwargs = mock_cls.call_args.kwargs
+                assert call_kwargs["project_id"] == "test-project"
+                assert call_kwargs["credentials"] is mock_credentials
+
+        clear_config_cache()
+
+
+def test_vertexai_google_model_unaffected_by_anthropic_path():
+    """google/ prefix still produces GeminiLLM — Anthropic path is additive."""
+    from unittest.mock import MagicMock, patch
+
+    from hindsight_api.engine.llm_wrapper import LLMProvider
+    from hindsight_api.engine.providers.gemini_llm import GeminiLLM
+
+    with patch.dict(
+        os.environ,
+        {"HINDSIGHT_API_LLM_VERTEXAI_PROJECT_ID": "test-project"},
+        clear=False,
+    ):
+        from hindsight_api.config import clear_config_cache
+
+        clear_config_cache()
+
+        with patch("google.genai.Client") as mock_client_cls:
+            mock_client_cls.return_value = MagicMock()
+
+            provider = LLMProvider(
+                provider="vertexai",
+                api_key="",
+                base_url="",
+                model="google/gemini-2.0-flash-001",
+            )
+
+            assert isinstance(provider._provider_impl, GeminiLLM)
+            assert provider.model == "gemini-2.0-flash-001"
+
+        clear_config_cache()
+
+
+def test_vertexai_anthropic_missing_project_id():
+    """Missing project ID raises ValueError for Anthropic-on-Vertex too."""
+    from unittest.mock import patch
+
+    from hindsight_api.engine.llm_wrapper import LLMProvider
+
+    with patch.dict(os.environ, {"HINDSIGHT_API_LLM_VERTEXAI_PROJECT_ID": ""}, clear=False):
+        from hindsight_api.config import clear_config_cache
+
+        clear_config_cache()
+
+        with pytest.raises(ValueError, match="HINDSIGHT_API_LLM_VERTEXAI_PROJECT_ID"):
+            LLMProvider(
+                provider="vertexai",
+                api_key="",
+                base_url="",
+                model="anthropic/claude-sonnet-4-6",
+            )
+
+        clear_config_cache()
+
+
+@pytest.mark.asyncio
+@pytest.mark.skipif(
+    not os.getenv("HINDSIGHT_API_LLM_VERTEXAI_PROJECT_ID"),
+    reason="Vertex AI integration tests require HINDSIGHT_API_LLM_VERTEXAI_PROJECT_ID",
+)
+async def test_anthropic_vertexai_integration_actual_api():
+    """
+    Integration test with actual Anthropic-on-Vertex AI API.
+
+    Requires:
+    - HINDSIGHT_API_LLM_VERTEXAI_PROJECT_ID
+    - ADC or HINDSIGHT_API_LLM_VERTEXAI_SERVICE_ACCOUNT_KEY
+    """
+    from hindsight_api.engine.llm_wrapper import LLMProvider
+
+    provider = LLMProvider(
+        provider="vertexai",
+        api_key="",
+        base_url="",
+        model="anthropic/claude-haiku-4-5",
+    )
+
+    try:
+        response = await provider.call(
+            messages=[{"role": "user", "content": "Say 'ok' and nothing else"}],
+            max_completion_tokens=10,
+        )
+
+        assert response is not None
+        assert isinstance(response, str)
+        assert len(response) > 0
+
+    finally:
+        await provider.cleanup()
